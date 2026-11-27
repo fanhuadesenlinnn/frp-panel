@@ -1,0 +1,15 @@
+FROM alpine:3.21
+ARG TARGETARCH
+ARG GIT_COMMIT=unknown
+ARG VERSION=dev
+LABEL org.opencontainers.image.source="https://github.com/fanhuadesenlinnn/frp-panel" \
+      org.opencontainers.image.revision=$GIT_COMMIT \
+      org.opencontainers.image.version=$VERSION
+RUN apk add --no-cache ca-certificates tzdata curl bash sqlite && mkdir -p /data
+WORKDIR /app
+COPY --chmod=755 dist/frp-panel-linux-${TARGETARCH} /app/frp-panel
+COPY --chmod=755 dist/frp-panel-client-linux-${TARGETARCH} /app/frp-panel-client
+ENV TZ=Asia/Shanghai DB_DSN="/data/data.db?_pragma=journal_mode(WAL)"
+EXPOSE 9000 9001
+ENTRYPOINT ["/app/frp-panel"]
+CMD ["master"]

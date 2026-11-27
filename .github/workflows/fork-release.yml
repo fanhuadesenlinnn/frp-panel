@@ -1,0 +1,71 @@
+name: Fork image release
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+  packages: write
+concurrency:
+  group: fork-image-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  release:
+    if: github.repository == 'fanhuadesenlinnn/frp-panel'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24.13'
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: pnpm
+          cache-dependency-path: www/pnpm-lock.yaml
+      - name: Frontend
+        working-directory: www
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm lint
+          pnpm build
+      - name: Test recovery and configuration handling
+        run: |
+          go test -race ./biz/master/auth ./biz/master/server ./services/dao ./services/rpc ./services/clientrpc ./services/client ./services/clientstatus ./biz/client ./biz/server ./services/master
+          go vet ./biz/master/auth ./biz/master/server ./services/dao ./services/rpc ./services/clientrpc ./services/client ./services/clientstatus ./biz/client ./biz/server ./services/master
+      - name: Compile Linux binaries
+        run: |
+          mkdir -p dist
+          for arch in amd64 arm64; do
+            for target in frpp frppc; do
+              name=frp-panel
+              [ "$target" = frpp ] || name=frp-panel-client
+              CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -mod=readonly -trimpath -ldflags "-s -w -X github.com/VaalaCat/frp-panel/conf.gitCommit=$GITHUB_SHA -X github.com/VaalaCat/frp-panel/conf.gitVersion=linkzen-${GITHUB_SHA:0:12}" -o "dist/$name-linux-$arch" "./cmd/$target"
+            done
+          done
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile.release
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: |
+            ghcr.io/fanhuadesenlinnn/frp-panel:sha-${{ github.sha }}
+            ghcr.io/fanhuadesenlinnn/frp-panel:latest
+          build-args: |
+            GIT_COMMIT=${{ github.sha }}
+            VERSION=linkzen-${{ github.sha }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-binaries-${{ github.sha }}
+          path: dist/

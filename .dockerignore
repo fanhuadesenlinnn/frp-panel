@@ -1,0 +1,9 @@
+.git
+**/node_modules
+**/.next
+**/out
+**/.DS_Store
+**/*.db
+**/*.db-*
+**/.env
+.local
