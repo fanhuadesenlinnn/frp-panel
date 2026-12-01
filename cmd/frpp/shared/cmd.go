@@ -489,7 +489,7 @@ func patchConfig(appInstance app.Application, commonArgs CommonArgs) conf.Config
 		tmpCfg.Master.APIHost = *commonArgs.RpcHost
 	}
 
-	if commonArgs.ApiHost != nil && len(*commonArgs.RpcHost) > 0 {
+	if commonArgs.ApiHost != nil && len(*commonArgs.ApiHost) > 0 {
 		tmpCfg.Master.APIHost = *commonArgs.ApiHost
 	}
 

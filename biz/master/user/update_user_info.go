@@ -8,6 +8,7 @@ import (
 	"github.com/VaalaCat/frp-panel/models"
 	"github.com/VaalaCat/frp-panel/pb"
 	"github.com/VaalaCat/frp-panel/services/app"
+	"github.com/VaalaCat/frp-panel/services/cache"
 	"github.com/VaalaCat/frp-panel/services/dao"
 	"github.com/VaalaCat/frp-panel/utils"
 	"github.com/VaalaCat/frp-panel/utils/logger"
@@ -39,6 +40,7 @@ func UpdateUserInfoHander(c *app.Context, req *pb.UpdateUserInfoRequest) (*pb.Up
 		newUserEntity.Password = hashedPassword
 	}
 
+	oldUserName := newUserEntity.UserName
 	if newUserInfo.GetUserName() != "" {
 		newUserEntity.UserName = newUserInfo.GetUserName()
 	}
@@ -51,6 +53,11 @@ func UpdateUserInfoHander(c *app.Context, req *pb.UpdateUserInfoRequest) (*pb.Up
 		return &pb.UpdateUserInfoResponse{
 			Status: &pb.Status{Code: pb.RespCode_RESP_CODE_INVALID, Message: err.Error()},
 		}, err
+	}
+
+	cache.Get().Del([]byte(oldUserName))
+	if newUserEntity.UserName != oldUserName {
+		cache.Get().Del([]byte(newUserEntity.UserName))
 	}
 
 	go func() {

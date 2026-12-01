@@ -23,6 +23,13 @@ func UpdateWireGuard(ctx *app.Context, req *pb.UpdateWireGuardRequest) (*pb.Upda
 	q := dao.NewQuery(ctx)
 	m := dao.NewMutation(ctx)
 
+	if _, err := q.GetWireGuardByID(userInfo, uint(cfg.GetId())); err != nil {
+		return nil, errors.New("wireguard not found or permission denied")
+	}
+	if _, err := q.GetClientByClientID(userInfo, cfg.GetClientId()); err != nil {
+		return nil, errors.New("client not found or permission denied")
+	}
+
 	model := &models.WireGuard{}
 	model.FromPB(cfg)
 	model.UserId = uint32(userInfo.GetUserID())

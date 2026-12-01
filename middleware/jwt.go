@@ -2,6 +2,7 @@ package middleware
 
 import (
 	"errors"
+	"net/http"
 	"strings"
 	"time"
 
@@ -25,27 +26,8 @@ func JWTAuth(appInstance app.Application) func(c *gin.Context) {
 
 		var tokenStr string
 
-		if tokenStr = c.Copy().Query(defs.TokenKey); len(tokenStr) != 0 {
-			if t, err := utils.ParseToken(conf.JWTSecret(appInstance.GetConfig()), tokenStr); err == nil {
-				for k, v := range t {
-					c.Set(k, v)
-				}
-				logger.Logger(c).Debugf("query auth success")
-				if err = resignAndPatchCtxJWT(c, appInstance, cast.ToInt(t[defs.UserIDKey]), t, tokenStr); err != nil {
-					logger.Logger(c).WithError(err).Errorf("resign jwt error")
-					common.ErrUnAuthorized(c, "resign jwt error")
-					c.Abort()
-					return
-				}
-				c.Next()
-				SetToken(c, appInstance, cast.ToInt(t[defs.UserIDKey]), t)
-				return
-			}
-			logger.Logger(c).Debugf("query auth failed")
-		}
-
 		cookieToken, err := c.Cookie(appInstance.GetConfig().App.CookieName)
-		if err == nil {
+		if err == nil && cookieToken != "" {
 			if t, err := utils.ParseToken(conf.JWTSecret(appInstance.GetConfig()), cookieToken); err == nil {
 				for k, v := range t {
 					c.Set(k, v)
@@ -60,7 +42,7 @@ func JWTAuth(appInstance app.Application) func(c *gin.Context) {
 				c.Next()
 				return
 			} else {
-				logger.Logger(c).WithError(err).Errorf("jwt middleware parse token error")
+				logger.Logger(c).WithError(err).Errorf("jwt middleware parse cookie token error")
 				common.ErrUnAuthorized(c, "invalid authorization")
 				c.Abort()
 				return
@@ -68,8 +50,8 @@ func JWTAuth(appInstance app.Application) func(c *gin.Context) {
 		}
 
 		tokenStr = c.Request.Header.Get(defs.AuthorizationKey)
-		tokenStr = strings.TrimPrefix(tokenStr, "Bearer ")
-		if tokenStr == "" || tokenStr == "null" {
+		tokenStr = strings.TrimSpace(strings.TrimPrefix(tokenStr, "Bearer "))
+		if tokenStr == "" || tokenStr == "null" || tokenStr == "undefined" {
 			logger.Logger(c).WithError(errors.New("authorization is empty")).Infof("authorization is empty")
 			common.ErrUnAuthorized(c, "invalid authorization")
 			c.Abort()
@@ -90,7 +72,10 @@ func JWTAuth(appInstance app.Application) func(c *gin.Context) {
 			c.Next()
 			return
 		} else {
-			logger.Logger(c).WithError(err).Errorf("jwt middleware parse token error, token: [%s]", tokenStr)
+			logger.Logger(c).WithError(err).Errorf("jwt middleware parse header token error")
+			common.ErrUnAuthorized(c, "invalid authorization")
+			c.Abort()
+			return
 		}
 	}
 }
@@ -98,7 +83,7 @@ func JWTAuth(appInstance app.Application) func(c *gin.Context) {
 func resignAndPatchCtxJWT(c *gin.Context, appInstance app.Application, userID int, t jwt.MapClaims, tokenStr string) error {
 	tokenExpire, _ := t.GetExpirationTime()
 	now := time.Now().Add(time.Duration(appInstance.GetConfig().App.CookieAge/2) * time.Second)
-	if now.Before(tokenExpire.Time) {
+	if tokenExpire != nil && now.Before(tokenExpire.Time) {
 		logger.Logger(c).Debugf("jwt not going to expire, continue to use old one")
 		c.Set(defs.TokenKey, tokenStr)
 		return nil
@@ -136,12 +121,14 @@ func SetToken(c *gin.Context, appInstance app.Application, userID int, payload j
 // PushTokenStr 推送token到客户端
 func PushTokenStr(c *gin.Context, appInstance app.Application, tokenStr string) {
 	logger.Logger(c).Debugf("push new token to client")
-	c.SetCookie(appInstance.GetConfig().App.CookieName,
+	cfg := appInstance.GetConfig()
+	c.SetSameSite(http.SameSiteLaxMode)
+	c.SetCookie(cfg.App.CookieName,
 		tokenStr,
-		appInstance.GetConfig().App.CookieAge,
-		appInstance.GetConfig().App.CookiePath,
-		appInstance.GetConfig().App.CookieDomain,
-		appInstance.GetConfig().App.CookieSecure,
-		appInstance.GetConfig().App.CookieHTTPOnly)
+		cfg.App.CookieAge,
+		cfg.App.CookiePath,
+		cfg.App.CookieDomain,
+		isHTTPSRequest(c, cfg),
+		cfg.App.CookieHTTPOnly)
 	c.Header(defs.SetAuthorizationKey, tokenStr)
 }

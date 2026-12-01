@@ -10,11 +10,9 @@ export const terminalWebsocketUrl = async (
 	const url = new URL(`${location.protocol}//${location.host}`);
 	url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
 	if (!url.pathname.endsWith("/")) {
-		`${url.pathname}/`;
+		url.pathname = `${url.pathname}/`;
 	}
-	url.pathname += `api/v1/pty/${clientID}`;
-	url.search = `?${query.toString()}`;
-
+	url.pathname += `api/v1/pty/${encodeURIComponent(clientID)}`;
 	url.search = `?${query.toString()}`;
 	return url.toString();
 };

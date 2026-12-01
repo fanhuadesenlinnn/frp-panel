@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 
 	bizcommon "github.com/VaalaCat/frp-panel/biz/common"
@@ -115,9 +116,20 @@ func NewDBManager(ctx *app.Context, appInstance app.Application) app.DBManager {
 			logger.Logger(ctx).Infof("new data location: [%s]", appInstance.GetConfig().DB.DSN)
 		}
 
-		if sqlitedb, err := gorm.Open(sqlite.Open(appInstance.GetConfig().DB.DSN), &gorm.Config{}); err != nil {
+		dsn := appInstance.GetConfig().DB.DSN
+		if !strings.Contains(dsn, "busy_timeout") {
+			sep := "?"
+			if strings.Contains(dsn, "?") {
+				sep = "&"
+			}
+			dsn = dsn + sep + "_pragma=busy_timeout(5000)"
+		}
+		if sqlitedb, err := gorm.Open(sqlite.Open(dsn), &gorm.Config{}); err != nil {
 			logger.Logger(ctx).Panic(err)
 		} else {
+			if sqlDB, err := sqlitedb.DB(); err == nil {
+				sqlDB.SetMaxOpenConns(1)
+			}
 			appInstance.GetDBManager().SetDB(defs.DBTypeSQLite3, defs.DBRoleDefault, sqlitedb)
 			logger.Logger(ctx).Infof("init database success, data location: [%s]", appInstance.GetConfig().DB.DSN)
 		}
@@ -142,6 +154,9 @@ func NewDBManager(ctx *app.Context, appInstance app.Application) app.DBManager {
 	memoryDB, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	if err != nil {
 		logger.Logger(ctx).Panic(err)
+	}
+	if sqlDB, err := memoryDB.DB(); err == nil {
+		sqlDB.SetMaxOpenConns(1)
 	}
 	appInstance.GetDBManager().SetDB(defs.DBTypeSQLite3, defs.DBRoleRam, memoryDB)
 	logger.Logger(ctx).Infof("init memory database success")

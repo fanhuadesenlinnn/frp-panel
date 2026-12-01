@@ -13,7 +13,6 @@ import (
 
 func AuthCtx(appInstance app.Application) func(*gin.Context) {
 	return func(c *gin.Context) {
-		var uid int64
 		var err error
 		var u *models.UserEntity
 		appCtx := app.NewContext(c, appInstance)
@@ -45,23 +44,16 @@ func AuthCtx(appInstance app.Application) func(*gin.Context) {
 			c.Set(defs.UserInfoKey, u)
 			c.Next()
 			return
-		} else {
-			if uid == 1 {
-				logger.Logger(c).Debugf("seems to be admin assign token login")
-				c.Next()
-				return
-			}
-			logger.Logger(c).Errorf("invalid authorization, auth ctx middleware login failed")
-			common.ErrUnAuthorized(c, "token invalid")
-			c.Abort()
-			return
 		}
+		logger.Logger(c).Errorf("invalid authorization, auth ctx middleware login failed")
+		common.ErrUnAuthorized(c, "token invalid")
+		c.Abort()
 	}
 }
 
 func AuthAdmin(c *gin.Context) {
 	u := common.GetUserInfo(c)
-	if u != nil && u.GetRole() == defs.UserRole_Admin {
+	if u == nil || u.GetRole() != defs.UserRole_Admin {
 		common.ErrUnAuthorized(c, "permission denied")
 		c.Abort()
 		return

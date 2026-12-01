@@ -20,6 +20,12 @@ func CreateEndpoint(ctx *app.Context, req *pb.CreateEndpointRequest) (*pb.Create
 		return nil, errors.New("invalid endpoint params")
 	}
 
+	if len(e.GetClientId()) > 0 {
+		if _, err := dao.NewQuery(ctx).GetClientByClientID(userInfo, e.GetClientId()); err != nil {
+			return nil, errors.New("client not found or permission denied")
+		}
+	}
+
 	entity := &models.EndpointEntity{Host: e.GetHost(), Port: e.GetPort(), ClientID: e.GetClientId(), Type: e.GetType(), Uri: e.GetUri()}
 	if err := dao.NewMutation(ctx).CreateEndpoint(userInfo, entity); err != nil {
 		return nil, err

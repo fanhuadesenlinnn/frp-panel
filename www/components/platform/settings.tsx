@@ -53,6 +53,8 @@ export function PlatformSettingsForm() {
 		},
 	})
 
+	const watchedValues = form.watch()
+
 	// 组件挂载时读取持久化设置
 	useEffect(() => {
 		const pref = ($frontendPreference.get() ?? {}) as FrontendPreference
@@ -168,7 +170,7 @@ export function PlatformSettingsForm() {
 						<Button
 							disabled={
 								form.formState.isSubmitting ||
-								JSON.stringify(form.getValues()) === JSON.stringify(initial)
+								JSON.stringify(watchedValues) === JSON.stringify(initial)
 							}
 							onClick={() => setOpen(true)}
 						>

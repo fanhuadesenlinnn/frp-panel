@@ -221,14 +221,18 @@ func GinWSHandler(listener *WSListener, upgrader *websocket.Upgrader) gin.Handle
 			return
 		}
 		conn := &websocketConn{ws: ws}
-		// 非阻塞方式将连接推送到 listener
+		listener.mu.Lock()
+		if listener.closed {
+			listener.mu.Unlock()
+			_ = ws.Close()
+			return
+		}
 		select {
 		case listener.connCh <- conn:
-			// 推送成功后，可选进行应答
+			listener.mu.Unlock()
 		default:
-			// 队列满则关闭连接
-			ws.Close()
-			c.String(http.StatusServiceUnavailable, "connection queue is full")
+			listener.mu.Unlock()
+			_ = ws.Close()
 			return
 		}
 	}

@@ -35,6 +35,9 @@ func (m *statsMutation) AdminSaveTodyStats(s *models.HistoryProxyStats) error {
 
 func (m *statsMutation) AdminMSaveTodyStats(tx *gorm.DB, s []*models.HistoryProxyStats) error {
 	if len(s) == 0 {
+		if err := tx.Commit().Error; err != nil {
+			return fmt.Errorf("AdminMSaveTodyStats failed to commit empty transaction: %v", err)
+		}
 		return nil
 	}
 

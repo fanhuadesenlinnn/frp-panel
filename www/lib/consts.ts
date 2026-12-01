@@ -34,10 +34,7 @@ export const ZodPortSchema = z.coerce
   .min(1, { message: 'validation.portRange.min' })
   .max(65535, { message: 'validation.portRange.max' })
 
-export const ZodPortOptionalSchema = z.coerce
-  .number({ required_error: 'validation.required' })
-  .min(1, { message: 'validation.portRange.min' })
-  .max(65535, { message: 'validation.portRange.max' })
+export const ZodPortOptionalSchema = z.union([z.literal(''), ZodPortSchema]).optional()
 
 export const ZodIPSchema = z
   .string({ required_error: 'validation.required' })
@@ -148,13 +145,10 @@ export const WindowsInstallCommand = <T extends Client | Server>(
 ) => {
   const proxyUrl = getGithubProxyUrl(info, applyPref)
   return (
-    `[Net.ServicePointManager]::SecurityProtocol = ` +
-    `[Net.SecurityProtocolType]::Ssl3 -bor ` +
-    `[Net.SecurityProtocolType]::Tls -bor ` +
-    `[Net.SecurityProtocolType]::Tls11 -bor ` +
-    `[Net.SecurityProtocolType]::Tls12;set-ExecutionPolicy RemoteSigned;` +
-    `Invoke-WebRequest ${github_proxy ? proxyUrl : ''}https://raw.githubusercontent.com/VaalaCat/frp-panel/main/install.ps1 ` +
-    `-OutFile C:\install.ps1;powershell.exe C:\install.ps1 ${ExecCommandStr(type, item, info, ' ', applyPref)}`
+    `[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12;` +
+    `set-ExecutionPolicy RemoteSigned;` +
+    `Invoke-WebRequest ${github_proxy ? proxyUrl : ''}https://raw.githubusercontent.com/fanhuadesenlinnn/frp-panel/main/install.ps1 ` +
+    `-OutFile C:\\install.ps1;powershell.exe C:\\install.ps1 ${ExecCommandStr(type, item, info, ' ', applyPref)}`
   )
 }
 
@@ -166,7 +160,7 @@ export const LinuxInstallCommand = <T extends Client | Server>(
   applyPref = true,
 ) => {
   const proxyUrl = getGithubProxyUrl(info, applyPref)
-  return `curl -fSL ${github_proxy ? proxyUrl : ''}https://raw.githubusercontent.com/VaalaCat/frp-panel/main/install.sh | bash -s -- ${github_proxy ? `--github-proxy ${proxyUrl}` : ''
+  return `curl -fSL ${github_proxy ? proxyUrl : ''}https://raw.githubusercontent.com/fanhuadesenlinnn/frp-panel/main/install.sh | bash -s -- ${github_proxy ? `--github-proxy ${proxyUrl}` : ''
     }${ExecCommandStr(type, item, info, ' ', applyPref)}`
 }
 

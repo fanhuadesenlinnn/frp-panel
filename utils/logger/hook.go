@@ -36,23 +36,30 @@ func NewStreamLogHook(handler func(msg string), stopFunc func(), pkgs ...string)
 }
 
 func (s *StreamLogHook) Fire(entry *logrus.Entry) error {
+	s.lock.Lock()
 	if !s.streamEnabled {
+		s.lock.Unlock()
 		return nil
 	}
-
 	// 有过滤时需要过滤
 	if len(s.pkgs) > 0 {
 		pkgName, ok := entry.Data["pkg"].(string)
 		if !ok {
+			s.lock.Unlock()
 			return nil
 		}
 		if _, ok := s.pkgs[pkgName]; !ok {
+			s.lock.Unlock()
 			return nil
 		}
 	}
 
 	str, _ := entry.String()
-	s.ch <- str
+	select {
+	case s.ch <- str:
+	default:
+	}
+	s.lock.Unlock()
 	return nil
 }
 
@@ -60,9 +67,14 @@ func (s *StreamLogHook) Close() error {
 	s.lock.Lock()
 	defer s.lock.Unlock()
 
+	if !s.streamEnabled {
+		return nil
+	}
 	s.streamEnabled = false
 	close(s.ch)
-	s.stopFunc()
+	if s.stopFunc != nil {
+		s.stopFunc()
+	}
 	return nil
 }
 
@@ -72,14 +84,7 @@ func (s *StreamLogHook) Send() {
 			fmt.Printf("\n--------------------\ncatch panic !!! \nhandle server message error: %v, stack: %s\n--------------------\n", err, debug.Stack())
 		}
 	}()
-	for {
-		if !s.streamEnabled {
-			return
-		}
-		msg, ok := <-s.ch
-		if !ok {
-			return
-		}
+	for msg := range s.ch {
 		s.handler(msg)
 	}
 }

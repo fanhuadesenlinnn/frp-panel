@@ -39,9 +39,11 @@ func BuildCapfile(workers []*pb.Worker) map[string]string {
 
 		capTemplate, err := capTemplate.Parse(workerTemplate)
 		if err != nil {
-			panic(err)
+			continue
 		}
-		capTemplate.Execute(writer, tmpWorker)
+		if err := capTemplate.Execute(writer, tmpWorker); err != nil {
+			continue
+		}
 
 		results[worker.GetWorkerId()] = writer.String()
 	}
@@ -62,6 +64,6 @@ func GenWorkerConfig(worker *pb.Worker, dir string) error {
 	return utils.WriteFile(
 		filepath.Join(
 			dir, defs.WorkerInfoPath,
-			worker.GetWorkerId(), defs.CapFileName,
+			sanitizePathSegment(worker.GetWorkerId(), "unknown"), defs.CapFileName,
 		), fileContent)
 }

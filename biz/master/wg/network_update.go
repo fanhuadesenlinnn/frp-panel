@@ -19,6 +19,9 @@ func UpdateNetwork(ctx *app.Context, req *pb.UpdateNetworkRequest) (*pb.UpdateNe
 	if n == nil || n.GetId() == 0 || len(n.GetName()) == 0 || len(n.GetCidr()) == 0 {
 		return nil, errors.New("invalid network")
 	}
+	if _, err := dao.NewQuery(ctx).GetNetworkByID(userInfo, uint(n.GetId())); err != nil {
+		return nil, errors.New("network not found or permission denied")
+	}
 	entity := &models.NetworkEntity{Name: n.GetName(), CIDR: n.GetCidr(), ACL: models.JSON[*pb.AclConfig]{Data: n.GetAcl()}}
 	if err := dao.NewMutation(ctx).UpdateNetwork(userInfo, uint(n.GetId()), entity); err != nil {
 		return nil, err

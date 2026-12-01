@@ -30,6 +30,10 @@ func CreateWireGuard(ctx *app.Context, req *pb.CreateWireGuardRequest) (*pb.Crea
 	q := dao.NewQuery(ctx)
 	m := dao.NewMutation(ctx)
 
+	if _, err := q.GetClientByClientID(userInfo, cfg.GetClientId()); err != nil {
+		return nil, errors.New("client not found or permission denied")
+	}
+
 	ips, err := q.GetWireGuardLocalAddressesByNetworkID(userInfo, uint(cfg.GetNetworkId()))
 	if err != nil {
 		log.WithError(err).Errorf("get wireguard local addresses by network id failed")

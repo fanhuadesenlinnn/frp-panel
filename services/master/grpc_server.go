@@ -19,6 +19,7 @@ import (
 	"github.com/VaalaCat/frp-panel/services/app"
 	"github.com/VaalaCat/frp-panel/services/dao"
 	"github.com/VaalaCat/frp-panel/services/rpc"
+	"github.com/VaalaCat/frp-panel/utils"
 	"github.com/VaalaCat/frp-panel/utils/logger"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
@@ -202,7 +203,7 @@ func (s *server) ServerSend(sender pb.Master_ServerSendServer) error {
 				cliType = defs.CliTypeServer
 			}
 
-			if secret != req.GetSecret() {
+			if !utils.MatchSecret(secret, req.GetSecret()) {
 				logger.Logger(ctx).Errorf("invalid secret, %s id: [%s]", req.GetEvent().String(), req.GetClientId())
 				sender.Send(&pb.ServerMessage{
 					Event: req.GetEvent(),
@@ -245,13 +246,13 @@ func (s *server) PushProxyInfo(ctx context.Context, req *pb.PushProxyInfoReq) (*
 }
 
 func (s *server) PushClientStreamLog(sender pb.Master_PushClientStreamLogServer) error {
-	return streamlog.PushClientStreamLog(app.NewContext(context.Background(), s.appInstance), sender)
+	return streamlog.PushClientStreamLog(app.NewContext(sender.Context(), s.appInstance), sender)
 }
 
 func (s *server) PushServerStreamLog(sender pb.Master_PushServerStreamLogServer) error {
-	return streamlog.PushServerStreamLog(app.NewContext(context.Background(), s.appInstance), sender)
+	return streamlog.PushServerStreamLog(app.NewContext(sender.Context(), s.appInstance), sender)
 }
 
 func (s *server) PTYConnect(sender pb.Master_PTYConnectServer) error {
-	return shell.PTYConnect(app.NewContext(context.Background(), s.appInstance), sender)
+	return shell.PTYConnect(app.NewContext(sender.Context(), s.appInstance), sender)
 }

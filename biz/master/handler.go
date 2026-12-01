@@ -21,6 +21,7 @@ import (
 
 func NewRouter(fs embed.FS, appInstance app.Application) *gin.Engine {
 	router := gin.Default()
+	router.Use(middleware.SecurityEntrance(appInstance))
 	HandleStaticFile(fs, router)
 	ConfigureRouter(appInstance, router)
 	return router

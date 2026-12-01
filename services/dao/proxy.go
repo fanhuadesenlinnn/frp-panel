@@ -11,7 +11,6 @@ import (
 	"github.com/VaalaCat/frp-panel/utils"
 	"github.com/VaalaCat/frp-panel/utils/logger"
 	"github.com/samber/lo"
-	"github.com/sourcegraph/conc/pool"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -121,61 +120,35 @@ func (m *proxyMutation) AdminUpdateProxyStats(srv *models.ServerEntity, inputs [
 
 	db := m.ctx.GetApp().GetDBManager().GetDefaultDB()
 	return db.Transaction(func(tx *gorm.DB) error {
-
-		queryResults := make([]interface{}, 3)
-		p := pool.New().WithErrors()
-		p.Go(
-			func() error {
-				user := models.User{}
-				if err := tx.Where(&models.User{
-					UserEntity: &models.UserEntity{
-						UserID: srv.UserID,
-					},
-				}).First(&user).Error; err != nil {
-					return err
-				}
-				queryResults[0] = user
-				return nil
+		user := models.User{}
+		if err := tx.Where(&models.User{
+			UserEntity: &models.UserEntity{
+				UserID: srv.UserID,
 			},
-		)
-		p.Go(
-			func() error {
-				clients := []*models.Client{}
-				if err := tx.
-					Where(&models.Client{ClientEntity: &models.ClientEntity{
-						UserID:   srv.UserID,
-						ServerID: srv.ServerID,
-					}}).Find(&clients).Error; err != nil {
-					return err
-				}
-				queryResults[1] = clients
-				return nil
-			},
-		)
-		p.Go(
-			func() error {
-				oldProxy := []*models.ProxyStats{}
-				if err := tx.
-					Where(&models.ProxyStats{ProxyStatsEntity: &models.ProxyStatsEntity{
-						UserID:   srv.UserID,
-						ServerID: srv.ServerID,
-					}}).Find(&oldProxy).Error; err != nil {
-					return err
-				}
-				oldProxyMap := lo.SliceToMap(oldProxy, func(p *models.ProxyStats) (string, *models.ProxyStats) {
-					return p.Name, p
-				})
-				queryResults[2] = oldProxyMap
-				return nil
-			},
-		)
-		if err := p.Wait(); err != nil {
+		}).First(&user).Error; err != nil {
 			return err
 		}
 
-		user := queryResults[0].(models.User)
-		clients := queryResults[1].([]*models.Client)
-		oldProxyMap := queryResults[2].(map[string]*models.ProxyStats)
+		clients := []*models.Client{}
+		if err := tx.
+			Where(&models.Client{ClientEntity: &models.ClientEntity{
+				UserID:   srv.UserID,
+				ServerID: srv.ServerID,
+			}}).Find(&clients).Error; err != nil {
+			return err
+		}
+
+		oldProxy := []*models.ProxyStats{}
+		if err := tx.
+			Where(&models.ProxyStats{ProxyStatsEntity: &models.ProxyStatsEntity{
+				UserID:   srv.UserID,
+				ServerID: srv.ServerID,
+			}}).Find(&oldProxy).Error; err != nil {
+			return err
+		}
+		oldProxyMap := lo.SliceToMap(oldProxy, func(p *models.ProxyStats) (string, *models.ProxyStats) {
+			return p.Name, p
+		})
 
 		inputMap := map[string]*pb.ProxyInfo{}
 		proxyMap := map[string]*models.ProxyStatsEntity{}
@@ -257,8 +230,10 @@ func (q *proxyQuery) AdminGetTenantProxyStats(tenantID int) ([]*models.ProxyStat
 func (q *proxyQuery) AdminGetAllProxyStats(tx *gorm.DB) ([]*models.ProxyStatsEntity, error) {
 	db := tx
 	list := []*models.ProxyStats{}
-	err := db.Clauses(clause.Locking{Strength: "UPDATE"}).
-		Find(&list).Error
+	if db.Dialector != nil && db.Dialector.Name() != "sqlite" {
+		db = db.Clauses(clause.Locking{Strength: "UPDATE"})
+	}
+	err := db.Find(&list).Error
 	if err != nil {
 		return nil, err
 	}

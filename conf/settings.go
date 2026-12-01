@@ -25,9 +25,11 @@ type Config struct {
 		CookiePath     string `env:"COOKIE_PATH" env-default:"/" env-description:"cookie path"`
 		CookieDomain   string `env:"COOKIE_DOMAIN" env-default:"" env-description:"cookie domain"`
 		CookieSecure   bool   `env:"COOKIE_SECURE" env-default:"false" env-description:"cookie secure"`
-		CookieHTTPOnly bool   `env:"COOKIE_HTTP_ONLY" env-default:"true" env-description:"cookie http only"`
-		EnableRegister bool   `env:"ENABLE_REGISTER" env-default:"false" env-description:"enable register, only allow the first admin to register"`
-		GithubProxyUrl string `env:"GITHUB_PROXY_URL" env-default:"https://ghfast.top/" env-description:"github proxy url"`
+		CookieHTTPOnly             bool   `env:"COOKIE_HTTP_ONLY" env-default:"true" env-description:"cookie http only"`
+		EnableRegister             bool   `env:"ENABLE_REGISTER" env-default:"false" env-description:"enable register, only allow the first admin to register"`
+		GithubProxyUrl             string `env:"GITHUB_PROXY_URL" env-default:"https://ghfast.top/" env-description:"github proxy url"`
+		SecurityEntrance           string `env:"SECURITY_ENTRANCE" env-default:"" env-description:"optional secret URL path required to access WebUI and login APIs"`
+		SecurityEntranceCookieName string `env:"SECURITY_ENTRANCE_COOKIE_NAME" env-default:"frp-panel-entrance" env-description:"cookie name for security entrance"`
 	} `env-prefix:"APP_"`
 	Master struct {
 		APIPort               int    `env:"API_PORT" env-default:"9000" env-description:"master api port"`
@@ -62,8 +64,9 @@ type Config struct {
 			} `env-prefix:"WORKERD_DOWNLOAD_URL_" env-description:"workerd download url"`
 		} `env-prefix:"WORKER_" env-description:"worker's config"`
 		Features struct {
-			EnableFunctions   bool `env:"ENABLE_FUNCTIONS" env-default:"true" env-description:"enable functions"`
-			EnableRemoteShell bool `env:"ENABLE_REMOTE_SHELL" env-default:"true" env-description:"enable remote shell"`
+			EnableFunctions   bool `env:"ENABLE_FUNCTIONS" env-default:"false" env-description:"enable functions"`
+			EnableRemoteShell bool `env:"ENABLE_REMOTE_SHELL" env-default:"false" env-description:"enable remote shell"`
+			EnableUpgrade     bool `env:"ENABLE_UPGRADE" env-default:"false" env-description:"enable remote OTA upgrade"`
 		} `env-prefix:"FEATURES_" env-description:"features config"`
 	} `env-prefix:"CLIENT_"`
 	IsDebug bool `env:"IS_DEBUG" env-default:"false" env-description:"is debug mode"`
@@ -151,6 +154,19 @@ func (cfg *Config) Complete() {
 }
 
 func (cfg Config) PrintStr() string {
-	raw, _ := json.Marshal(cfg)
+	redacted := cfg
+	if redacted.App.GlobalSecret != "" {
+		redacted.App.GlobalSecret = "***REDACTED***"
+	}
+	if redacted.App.SecurityEntrance != "" {
+		redacted.App.SecurityEntrance = "***REDACTED***"
+	}
+	if redacted.Client.Secret != "" {
+		redacted.Client.Secret = "***REDACTED***"
+	}
+	if strings.Contains(redacted.DB.DSN, "@") || strings.Contains(redacted.DB.DSN, "password=") {
+		redacted.DB.DSN = "***REDACTED***"
+	}
+	raw, _ := json.Marshal(redacted)
 	return string(pretty.Pretty(raw))
 }

@@ -4,12 +4,17 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/VaalaCat/frp-panel/common"
 	"github.com/VaalaCat/frp-panel/pb"
 	"github.com/VaalaCat/frp-panel/services/app"
+	"github.com/VaalaCat/frp-panel/services/dao"
 	"github.com/VaalaCat/frp-panel/services/rpc"
 	"github.com/VaalaCat/frp-panel/utils/logger"
 	"github.com/fatedier/golib/log"
@@ -30,19 +35,25 @@ func ptyHandler(c *gin.Context, appInstance app.Application) {
 	connectionErrorLimit := 10
 	keepalivePingTimeout := 10 * time.Second
 
-	upgrader := getUpgrader(c)
-	webConn, err := upgrader.Upgrade(c.Writer, c.Request, nil)
-	if err != nil {
-		logger.Logger(c).WithError(err).Infof("websocket connect error")
-		c.JSON(http.StatusBadRequest, common.Err("websocket connect error"))
-		return
-	}
-
 	clientID := c.Param("clientID")
 	if len(clientID) == 0 {
 		logger.Logger(c).Errorf("invalid client id")
-		webConn.Close()
+		c.JSON(http.StatusBadRequest, common.Err("invalid client id"))
 		return
+	}
+
+	userInfo := common.GetUserInfo(c)
+	appCtx := app.NewContext(c, appInstance)
+	if !userInfo.Valid() {
+		c.JSON(http.StatusUnauthorized, common.Err("unauthorized"))
+		return
+	}
+	if _, err := dao.NewQuery(appCtx).GetClientByClientID(userInfo, clientID); err != nil {
+		if _, err2 := dao.NewQuery(appCtx).GetServerByServerID(userInfo, clientID); err2 != nil {
+			logger.Logger(c).Warnf("user [%d] denied pty access to [%s]", userInfo.GetUserID(), clientID)
+			c.JSON(http.StatusForbidden, common.Err("permission denied"))
+			return
+		}
 	}
 
 	var (
@@ -50,13 +61,14 @@ func ptyHandler(c *gin.Context, appInstance app.Application) {
 		initWidth     = c.Query("width")
 		initWidthInt  = 0
 		initHeightInt = 0
+		err           error
 	)
 
 	if initHeight != "" {
 		initHeightInt, err = strconv.Atoi(initHeight)
 		if err != nil {
 			logger.Logger(c).WithError(err).Infof("invalid height")
-			webConn.Close()
+			c.JSON(http.StatusBadRequest, common.Err("invalid height"))
 			return
 		}
 	}
@@ -65,12 +77,19 @@ func ptyHandler(c *gin.Context, appInstance app.Application) {
 		initWidthInt, err = strconv.Atoi(initWidth)
 		if err != nil {
 			logger.Logger(c).WithError(err).Infof("invalid width")
-			webConn.Close()
+			c.JSON(http.StatusBadRequest, common.Err("invalid width"))
 			return
 		}
 	}
 
-	cliMsg, err := rpc.CallClient(app.NewContext(c, appInstance), clientID, pb.Event_EVENT_START_PTY_CONNECT, &pb.CommonRequest{})
+	upgrader := getUpgrader(c)
+	webConn, err := upgrader.Upgrade(c.Writer, c.Request, nil)
+	if err != nil {
+		logger.Logger(c).WithError(err).Infof("websocket connect error")
+		return
+	}
+
+	cliMsg, err := rpc.CallClient(appCtx, clientID, pb.Event_EVENT_START_PTY_CONNECT, &pb.CommonRequest{})
 	if err != nil {
 		logger.Logger(c).WithError(err).Errorf("start pty connect error")
 		webConn.Close()
@@ -89,55 +108,73 @@ func ptyHandler(c *gin.Context, appInstance app.Application) {
 	cliConn, ok := appInstance.GetShellPTYMgr().Load(sessionID)
 	if !ok {
 		logger.Logger(c).Errorf("cannot get client, session id: [%s]", sessionID)
-		c.JSON(http.StatusInternalServerError, common.Err("cannot get client"))
+		webConn.Close()
 		return
 	}
 
-	cliConn.Send(&pb.PTYServerMessage{
+	var wsWriteMu sync.Mutex
+	var grpcSendMu sync.Mutex
+	var closeOnce sync.Once
+	var connectionClosed atomic.Bool
+
+	safeWSWrite := func(msgType int, data []byte) error {
+		wsWriteMu.Lock()
+		defer wsWriteMu.Unlock()
+		return webConn.WriteMessage(msgType, data)
+	}
+	safeGRPCSend := func(msg *pb.PTYServerMessage) error {
+		grpcSendMu.Lock()
+		defer grpcSendMu.Unlock()
+		return cliConn.Send(msg)
+	}
+	cleanup := func() {
+		closeOnce.Do(func() {
+			connectionClosed.Store(true)
+			logger.Logger(c).Info("gracefully stopping spawned tty...")
+			if err := safeGRPCSend(&pb.PTYServerMessage{Data: []byte("bye!"), Done: true}); err != nil {
+				logger.Logger(c).Warnf("failed to send close message: %s", err)
+			}
+			appInstance.GetShellPTYMgr().SetSessionDone(sessionID)
+			if err := webConn.Close(); err != nil {
+				logger.Logger(c).Warnf("failed to close websocket connection: %s", err)
+			}
+		})
+	}
+	defer cleanup()
+
+	_ = safeGRPCSend(&pb.PTYServerMessage{
 		Height: lo.ToPtr(int32(initHeightInt)),
 		Width:  lo.ToPtr(int32(initWidthInt)),
 	})
 
-	defer func() {
-		logger.Logger(c).Info("gracefully stopping spawned tty...")
-		if err := cliConn.Send(&pb.PTYServerMessage{Data: []byte("bye!"), Done: true}); err != nil {
-			logger.Logger(c).Warnf("failed to send close message: %s", err)
-		}
-
-		appInstance.GetShellPTYMgr().SetSessionDone(sessionID)
-		if err := webConn.Close(); err != nil {
-			logger.Logger(c).Warnf("failed to close webscoket connection: %s", err)
-		}
-	}()
-
-	var connectionClosed bool
 	var wg conc.WaitGroup
 
 	// this is a keep-alive loop that ensures connection does not hang-up itself
-	lastPongTime := time.Now()
+	var lastPongUnixNano atomic.Int64
+	lastPongUnixNano.Store(time.Now().UnixNano())
 	webConn.SetPongHandler(func(msg string) error {
-		lastPongTime = time.Now()
+		lastPongUnixNano.Store(time.Now().UnixNano())
 		return nil
 	})
 
-	wg.Go(func() {
-		defer func() {
-			if err := cliConn.Send(&pb.PTYServerMessage{Data: []byte("bye!"), Done: true}); err != nil {
-				logger.Logger(c).Warnf("failed to send close message: %s", err)
-			}
+	stopKeepalive := make(chan struct{})
+	defer close(stopKeepalive)
 
-			appInstance.GetShellPTYMgr().SetSessionDone(sessionID)
-			if err := webConn.Close(); err != nil {
-				logger.Logger(c).Warnf("failed to close webscoket connection: %s", err)
-			}
-		}()
+	wg.Go(func() {
+		defer cleanup()
+		ticker := time.NewTicker(keepalivePingTimeout / 2)
+		defer ticker.Stop()
 		for {
-			if err := webConn.WriteMessage(websocket.PingMessage, []byte("keepalive")); err != nil {
+			if err := safeWSWrite(websocket.PingMessage, []byte("keepalive")); err != nil {
 				logger.Logger(c).Warn("failed to write ping message")
 				return
 			}
-			time.Sleep(keepalivePingTimeout / 2)
-			if time.Since(lastPongTime) > keepalivePingTimeout {
+			select {
+			case <-stopKeepalive:
+				return
+			case <-ticker.C:
+			}
+			if time.Since(time.Unix(0, lastPongUnixNano.Load())) > keepalivePingTimeout {
 				logger.Logger(c).Warn("failed to get response from ping, triggering disconnect now...")
 				return
 			}
@@ -147,32 +184,22 @@ func ptyHandler(c *gin.Context, appInstance app.Application) {
 
 	// client >> xterm.js
 	wg.Go(func() {
+		defer cleanup()
 		errorCounter := 0
 		for {
-			// consider the connection closed/errored out so that the socket handler
-			// can be terminated - this frees up memory so the service doesn't get
-			// overloaded
 			if errorCounter > connectionErrorLimit {
 				break
 			}
 			cliMsg, err := cliConn.Recv()
 			if err != nil {
 				logger.Logger(c).Warnf("failed to read from client sender: %s", err)
-				if err := webConn.WriteMessage(websocket.BinaryMessage, []byte("bye!")); err != nil {
-					logger.Logger(c).Warnf("failed to send termination message from client sender to xterm.js: %s", err)
-				}
-				if err := cliConn.Send(&pb.PTYServerMessage{Data: []byte("bye!"), Done: true}); err != nil {
-					logger.Logger(c).Warnf("failed to send termination message from client sender to client: %s", err)
-				}
-				if err := webConn.Close(); err != nil {
-					logger.Logger(c).Warnf("failed to close webscoket connection: %s", err)
-				}
+				_ = safeWSWrite(websocket.BinaryMessage, []byte("bye!"))
 				return
 			}
 
 			readLength := len(cliMsg.GetData())
 
-			if err := webConn.WriteMessage(websocket.BinaryMessage, []byte(cliMsg.GetData())); err != nil {
+			if err := safeWSWrite(websocket.BinaryMessage, []byte(cliMsg.GetData())); err != nil {
 				logger.Logger(c).Warnf("failed to send %v bytes from client sender to xterm.js", readLength)
 				errorCounter++
 				continue
@@ -184,18 +211,12 @@ func ptyHandler(c *gin.Context, appInstance app.Application) {
 
 	// client << xterm.js
 	wg.Go(func() {
+		defer cleanup()
 		for {
-			// data processing
 			messageType, data, err := webConn.ReadMessage()
 			if err != nil {
-				if !connectionClosed {
+				if !connectionClosed.Load() {
 					logger.Logger(c).Warnf("failed to get next reader: %s", err)
-				}
-				if err := cliConn.Send(&pb.PTYServerMessage{Data: []byte("bye!"), Done: true}); err != nil {
-					logger.Logger(c).Warnf("failed to send termination message from xterm.js to client: %s", err)
-				}
-				if err := webConn.Close(); err != nil {
-					logger.Logger(c).Warnf("failed to close webscoket connection: %s", err)
 				}
 				return
 			}
@@ -204,7 +225,9 @@ func ptyHandler(c *gin.Context, appInstance app.Application) {
 				Height *uint16 `json:"height,omitempty"`
 				Width  *uint16 `json:"width,omitempty"`
 			}{}
-			json.Unmarshal(data, &payload)
+			if err := json.Unmarshal(data, &payload); err != nil {
+				continue
+			}
 
 			msg := &pb.PTYServerMessage{}
 			if payload.Data != nil {
@@ -217,7 +240,7 @@ func ptyHandler(c *gin.Context, appInstance app.Application) {
 				msg.Width = lo.ToPtr(int32(*payload.Width))
 			}
 
-			err = cliConn.Send(msg)
+			err = safeGRPCSend(msg)
 			if err != nil {
 				logger.Logger(c).Warn(fmt.Sprintf("failed to write bytes to client: %s", err))
 				continue
@@ -228,16 +251,25 @@ func ptyHandler(c *gin.Context, appInstance app.Application) {
 
 	wg.Wait()
 	log.Info("closing conn...")
-	connectionClosed = true
 }
 
 func getUpgrader(c *gin.Context) websocket.Upgrader {
+	subprotocols := []string{}
+	if proto := c.GetHeader("Sec-WebSocket-Protocol"); proto != "" {
+		subprotocols = []string{proto}
+	}
 	return websocket.Upgrader{
-		// cross origin domain
 		CheckOrigin: func(r *http.Request) bool {
-			return true
+			origin := r.Header.Get("Origin")
+			if origin == "" {
+				return true
+			}
+			u, err := url.Parse(origin)
+			if err != nil {
+				return false
+			}
+			return strings.EqualFold(u.Host, r.Host)
 		},
-		// 处理 Sec-WebSocket-Protocol Header
-		Subprotocols: []string{c.GetHeader("Sec-WebSocket-Protocol")},
+		Subprotocols: subprotocols,
 	}
 }

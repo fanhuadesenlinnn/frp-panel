@@ -33,7 +33,7 @@ func MasterAPIListenAddr(cfg Config) string {
 }
 
 func ServerAPIListenAddr(cfg Config) string {
-	return fmt.Sprintf(":%d", cfg.Server.APIPort)
+	return fmt.Sprintf("%s:%d", defs.LocalHost, cfg.Server.APIPort)
 }
 
 func FRPsAuthOption(cfg Config) v1.HTTPPluginOptions {
@@ -143,8 +143,10 @@ func GetListener(c context.Context, cfg Config) LisOpt {
 		apiLis, err := net.Listen("tcp", MasterAPIListenAddr(cfg))
 		if err != nil {
 			logger.Logger(c).WithError(err).Warnf("failed to listen: %v, but mux server can handle http api", MasterAPIListenAddr(cfg))
+			opt.RunAPI = false
+		} else {
+			opt.ApiLis = apiLis
 		}
-		opt.ApiLis = apiLis
 	}
 
 	if !runAPI {

@@ -11,6 +11,10 @@ import (
 )
 
 func UpdateFrpcHander(ctx *app.Context, req *pb.UpdateFRPCRequest) (*pb.UpdateFRPCResponse, error) {
+	lock := ctx.GetApp().GetClientConfigLock()
+	lock.Lock()
+	defer lock.Unlock()
+
 	logger.Logger(ctx).Infof("update frpc, req: [%+v]", req)
 	content := req.GetConfig()
 	c, p, v, err := utils.LoadClientConfig(content, false)

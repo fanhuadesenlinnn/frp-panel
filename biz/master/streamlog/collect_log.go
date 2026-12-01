@@ -36,6 +36,7 @@ func NewClientLogManager() app.ClientLogManager {
 }
 
 func PushClientStreamLog(ctx *app.Context, sender pb.Master_PushClientStreamLogServer) error {
+	var validatedID string
 	for {
 		req, err := sender.Recv()
 		if err == io.EOF {
@@ -46,23 +47,30 @@ func PushClientStreamLog(ctx *app.Context, sender pb.Master_PushClientStreamLogS
 			return err
 		}
 
-		_, err = client.ValidateClientRequest(ctx, req.GetBase())
-		if err != nil {
-			logger.Logger(context.Background()).WithError(err).Errorf("cannot validate client, id: [%+v]", req.GetBase())
-			return err
+		clientID := req.GetBase().GetClientId()
+		if validatedID == "" || validatedID != clientID {
+			if _, err = client.ValidateClientRequest(ctx, req.GetBase()); err != nil {
+				logger.Logger(context.Background()).WithError(err).Errorf("cannot validate client, id: [%s]", clientID)
+				return err
+			}
+			validatedID = clientID
 		}
 
-		ch, ok := ctx.GetApp().GetClientLogManager().Load(req.GetBase().GetClientId())
+		ch, ok := ctx.GetApp().GetClientLogManager().Load(clientID)
 		if !ok {
-			return fmt.Errorf("push client stream log cannot find client, id: [%s]", req.GetBase().GetClientId())
+			return fmt.Errorf("push client stream log cannot find client, id: [%s]", clientID)
 		}
 
-		ch <- string(req.GetLog())
+		select {
+		case ch <- string(req.GetLog()):
+		default:
+		}
 	}
 	return nil
 }
 
 func PushServerStreamLog(ctx *app.Context, sender pb.Master_PushServerStreamLogServer) error {
+	var validatedID string
 	for {
 		req, err := sender.Recv()
 		if err == io.EOF {
@@ -73,17 +81,24 @@ func PushServerStreamLog(ctx *app.Context, sender pb.Master_PushServerStreamLogS
 			return err
 		}
 
-		_, err = server.ValidateServerRequest(ctx, req.GetBase())
-		if err != nil {
-			logger.Logger(context.Background()).WithError(err).Errorf("cannot validate server, req: [%+v]", req.GetBase())
-			return err
+		serverID := req.GetBase().GetServerId()
+		if validatedID == "" || validatedID != serverID {
+			if _, err = server.ValidateServerRequest(ctx, req.GetBase()); err != nil {
+				logger.Logger(context.Background()).WithError(err).Errorf("cannot validate server, id: [%s]", serverID)
+				return err
+			}
+			validatedID = serverID
 		}
 
-		ch, ok := ctx.GetApp().GetClientLogManager().Load(req.GetBase().GetServerId())
+		ch, ok := ctx.GetApp().GetClientLogManager().Load(serverID)
 		if !ok {
-			return fmt.Errorf("push server stream log cannot find server, id: [%s]", req.GetBase().GetServerId())
+			return fmt.Errorf("push server stream log cannot find server, id: [%s]", serverID)
 		}
-		ch <- string(req.GetLog())
+
+		select {
+		case ch <- string(req.GetLog()):
+		default:
+		}
 	}
 	return nil
 }

@@ -29,6 +29,12 @@ func DeleteClientHandler(ctx *app.Context, req *pb.DeleteClientRequest) (*pb.Del
 		}, nil
 	}
 
+	if _, err := dao.NewQuery(ctx).GetClientByClientID(userInfo, clientID); err != nil {
+		return &pb.DeleteClientResponse{
+			Status: &pb.Status{Code: pb.RespCode_RESP_CODE_NOT_FOUND, Message: "client not found"},
+		}, nil
+	}
+
 	if err := dao.NewMutation(ctx).DeleteClient(userInfo, clientID); err != nil {
 		return nil, err
 	}
@@ -37,15 +43,20 @@ func DeleteClientHandler(ctx *app.Context, req *pb.DeleteClientRequest) (*pb.Del
 		return nil, err
 	}
 
+	appInstance := ctx.GetApp()
 	go func() {
-		resp, err := rpc.CallClient(app.NewContext(context.Background(), ctx.GetApp()), req.GetClientId(), pb.Event_EVENT_REMOVE_FRPC, req)
+		bgCtx := context.Background()
+		resp, err := rpc.CallClient(app.NewContext(bgCtx, appInstance), clientID, pb.Event_EVENT_REMOVE_FRPC, &pb.RemoveFRPCRequest{
+			ClientId: &clientID,
+		})
 		if err != nil {
-			logger.Logger(context.Background()).WithError(err).Errorf("remove event send to client error, client id: [%s]", req.GetClientId())
+			logger.Logger(bgCtx).WithError(err).Errorf("remove event send to client error, client id: [%s]", clientID)
 		}
 
 		if resp == nil {
-			logger.Logger(ctx).Errorf("cannot get response, client id: [%s]", req.GetClientId())
+			logger.Logger(bgCtx).Errorf("cannot get response, client id: [%s]", clientID)
 		}
+		appInstance.GetClientsManager().Remove(clientID)
 	}()
 
 	return &pb.DeleteClientResponse{

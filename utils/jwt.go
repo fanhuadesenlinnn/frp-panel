@@ -41,7 +41,7 @@ func GetJwtTokenFromMap(secretKey string, iat, seconds int64, payload map[string
 func ValidateJwtToken(secretKey, token string) (bool, error) {
 	t, err := jwt.Parse(token, func(token *jwt.Token) (interface{}, error) {
 		return []byte(secretKey), nil
-	})
+	}, jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}))
 	if err != nil {
 		return false, err
 	}
@@ -51,7 +51,7 @@ func ValidateJwtToken(secretKey, token string) (bool, error) {
 func ParseToken(secretKey, tokenStr string) (u jwt.MapClaims, err error) {
 	token, err := jwt.Parse(tokenStr, func(token *jwt.Token) (interface{}, error) {
 		return []byte(secretKey), nil
-	})
+	}, jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}))
 
 	if err != nil {
 		return nil, errors.Join(errors.New("couldn't handle this token, token parse error"), err)

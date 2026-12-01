@@ -15,23 +15,32 @@ export const Header = ({ title }: { title?: string }) => {
   const token = useStore($token)
   const currentPath = router.pathname
 
-  const { isPending } = useQuery({
+  const { data: userInfoData, isPending, isError } = useQuery({
     queryKey: ['userInfo', currentPath],
     queryFn: getUserInfo,
     retry: false,
   })
 
   useEffect(() => {
+    if (userInfoData?.userInfo) {
+      $userInfo.set(userInfoData.userInfo)
+      $statusOnline.set(true)
+    } else if (isError) {
+      $userInfo.set(undefined)
+      $statusOnline.set(false)
+    }
+  }, [userInfoData, isError])
+
+  useEffect(() => {
     // 只有在初始化完成后才进行状态检查和跳转
     if (!isPending) {
-      // console.log('isInitializing', isOnline, token, currentPath)
-      // 如果用户未登录且不在登录/注册页面，则跳转到登录页
       const isAuthPage = ['/login', '/register'].includes(currentPath)
-      if ((!token || !isOnline) && !isAuthPage) {
+      const authed = Boolean(userInfoData?.userInfo) || (Boolean(token) && isOnline)
+      if (!authed && !isAuthPage) {
         router.push('/login')
       }
     }
-  }, [token, isOnline, router, isPending, currentPath])
+  }, [token, isOnline, userInfoData, router, isPending, currentPath])
 
   return (
     <div className="flex w-full justify-between items-center gap-2">

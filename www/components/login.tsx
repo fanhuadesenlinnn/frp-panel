@@ -25,33 +25,39 @@ export function LoginComponent() {
   const { t } = useTranslation();
   const form = useForm<z.infer<typeof LoginSchema>>({
     resolver: zodResolver(LoginSchema),
+    defaultValues: {
+      username: '',
+      password: '',
+    },
   })
   const router = useRouter()
 
   const [loginAlert, setLoginAlert] = useState(false)
+  const [submitting, setSubmitting] = useState(false)
 
   const onSubmit = async (values: z.infer<typeof LoginSchema>) => {
-    toast(t('auth.loggingIn'))
+    if (submitting) return
+    setSubmitting(true)
     try {
       const res = await login({ ...values })
       if (res.status?.code === RespCode.SUCCESS) {
-        toast(t('auth.loginSuccess'))
-        setTimeout(() => {
-          router.push('/')
-        }, 3000)
+        toast.success(t('auth.loginSuccess'))
         setLoginAlert(false)
+        router.push('/')
       } else {
-        toast(t('auth.loginFailed'), {
+        toast.error(t('auth.loginFailed'), {
           description: res.status?.message
         })
         setLoginAlert(true)
       }
     } catch (e) {
-      toast(t('auth.loginFailed'), {
-        description: (e as Error).message
+      const msg = e instanceof Error ? e.message : String(e || '')
+      toast.error(t('auth.loginFailed'), {
+        description: msg
       })
-      console.log('login error', e)
       setLoginAlert(true)
+    } finally {
+      setSubmitting(false)
     }
   }
 
@@ -92,8 +98,8 @@ export function LoginComponent() {
               <AlertDescription>{t('auth.loginFailed')}</AlertDescription>
             </Alert>
           )}
-          <Button className="w-full" type="submit">
-            {t('common.login')}
+          <Button className="w-full" type="submit" disabled={submitting}>
+            {submitting ? t('auth.loggingIn') : t('common.login')}
           </Button>
         </form>
       </Form>

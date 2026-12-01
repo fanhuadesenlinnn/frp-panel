@@ -22,6 +22,7 @@ func CollectDailyStats(appInstance app.Application) error {
 
 	proxies, err := dao.NewQuery(ctx).AdminGetAllProxyStats(tx)
 	if err != nil {
+		tx.Rollback()
 		logger.Logger(context.Background()).WithError(err).Error("CollectDailyStats cannot get proxies")
 		return err
 	}

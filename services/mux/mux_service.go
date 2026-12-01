@@ -1,7 +1,9 @@
 package mux
 
 import (
+	"context"
 	"crypto/tls"
+	"errors"
 	"log"
 	"net"
 	"net/http"
@@ -34,18 +36,29 @@ func NewMux(grpcServer, apiServer http.Handler, lis net.Listener, creds *tls.Con
 }
 
 func (m *muxImpl) Run() {
+	if m.lis == nil {
+		return
+	}
+	var err error
 	if m.tls {
-		if err := m.srv.ServeTLS(m.lis, "", ""); err != nil {
-			log.Fatal(err)
-		}
+		err = m.srv.ServeTLS(m.lis, "", "")
 	} else {
-		if err := m.srv.Serve(m.lis); err != nil {
-			log.Fatal(err)
-		}
+		err = m.srv.Serve(m.lis)
+	}
+	if err != nil && !errors.Is(err, http.ErrServerClosed) && !errors.Is(err, net.ErrClosed) {
+		log.Fatal(err)
 	}
 }
 
 func (m *muxImpl) Stop() {
+	if m.srv == nil || m.lis == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := m.srv.Shutdown(ctx); err != nil {
+		_ = m.srv.Close()
+	}
 }
 
 func grpcHandlerFunc(grpcServer http.Handler, httpHandler http.Handler) *http.Server {

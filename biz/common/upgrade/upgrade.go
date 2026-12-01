@@ -178,6 +178,8 @@ func ensureUpgraderService(ctx context.Context, planPath string) error {
 }
 
 func systemdUpgraderScript(planPath string) string {
+	// Sanitize planPath against newline/directive injection in systemd unit files.
+	safePlanPath := strings.NewReplacer("\r", "", "\n", "", "\x00", "").Replace(planPath)
 	// 注意：这是 kardianos/service 的 systemd 模板文本，会被当作 text/template 解析，
 	// 因此我们保留 {{.Path}} / {{.Arguments}} 等占位符，只把 planPath 写死进 ConditionPathExists。
 	return fmt.Sprintf(`[Unit]
@@ -193,7 +195,7 @@ Restart=no
 
 [Install]
 WantedBy=multi-user.target
-`, planPath)
+`, safePlanPath)
 }
 
 func mustExecutablePath() string {

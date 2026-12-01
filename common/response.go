@@ -93,9 +93,9 @@ func getEvent(origin interface{}) (pb.Event, protoreflect.ProtoMessage, error) {
 	case *pb.RemoveFRPCResponse:
 		return pb.Event_EVENT_REMOVE_FRPC, ptr, nil
 	case *pb.UpdateFRPSResponse:
-		return pb.Event_EVENT_UPDATE_FRPC, ptr, nil
+		return pb.Event_EVENT_UPDATE_FRPS, ptr, nil
 	case *pb.RemoveFRPSResponse:
-		return pb.Event_EVENT_REMOVE_FRPC, ptr, nil
+		return pb.Event_EVENT_REMOVE_FRPS, ptr, nil
 	case *pb.StartFRPCResponse:
 		return pb.Event_EVENT_START_FRPC, ptr, nil
 	case *pb.StopFRPCResponse:

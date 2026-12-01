@@ -27,7 +27,7 @@ func FRPAuth(ctx *app.Context, req *pb.FRPAuthRequest) (*pb.FRPAuthResponse, err
 				Ok:     false,
 			}, fmt.Errorf("invalid credentials")
 		}
-		cache.Get().Set([]byte(u.GetUserName()), []byte(u.GetToken()), 0)
+		cache.Get().Set([]byte(u.GetUserName()), []byte(u.GetToken()), 300)
 		userToken = []byte(u.GetToken())
 	}
 

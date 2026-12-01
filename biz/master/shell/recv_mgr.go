@@ -41,11 +41,23 @@ func PTYConnect(ctx *app.Context, sender pb.Master_PTYConnectServer) error {
 	logger.Logger(sender.Context()).Infof("start pty connect, client id: [%s], session id: [%s]", clientID, msg.GetSessionId())
 
 	ctx.GetApp().GetShellPTYMgr().Add(msg.GetSessionId(), sender)
+	defer ctx.GetApp().GetShellPTYMgr().SetSessionDone(msg.GetSessionId())
 
 	if err := sender.Send(&pb.PTYServerMessage{Data: []byte("ok")}); err != nil {
 		return err
 	}
 
-	ctx.GetApp().GetShellPTYMgr().IsSessionDone(msg.GetSessionId())
+	doneCh := make(chan struct{})
+	go func() {
+		defer close(doneCh)
+		ctx.GetApp().GetShellPTYMgr().IsSessionDone(msg.GetSessionId())
+	}()
+
+	select {
+	case <-doneCh:
+	case <-sender.Context().Done():
+		ctx.GetApp().GetShellPTYMgr().SetSessionDone(msg.GetSessionId())
+		<-doneCh
+	}
 	return nil
 }

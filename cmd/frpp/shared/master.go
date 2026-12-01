@@ -46,8 +46,11 @@ func runMaster(param runMasterParam) {
 	cache.InitCache(param.AppInstance.GetConfig())
 	auth.InitAuth(param.AppInstance)
 
+	if param.AppInstance.GetConfig().App.GlobalSecret == "frp-panel" {
+		logger.Logger(param.Ctx).Warn("SECURITY WARNING: APP_GLOBAL_SECRET is using the default value 'frp-panel'; set a strong random secret in production!")
+	}
+
 	param.TaskManager.AddCronTask("0 0 3 * * *", proxy.CollectDailyStats, param.AppInstance)
-	defer param.TaskManager.Stop()
 
 	logger.Logger(param.Ctx).Infof("start to run master")
 	var wg conc.WaitGroup

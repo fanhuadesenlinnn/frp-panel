@@ -7,6 +7,7 @@ import (
 	"github.com/VaalaCat/frp-panel/common"
 	"github.com/VaalaCat/frp-panel/pb"
 	"github.com/VaalaCat/frp-panel/services/app"
+	"github.com/VaalaCat/frp-panel/services/dao"
 	"github.com/VaalaCat/frp-panel/services/rpc"
 	"github.com/VaalaCat/frp-panel/utils/logger"
 	"github.com/samber/lo"
@@ -26,7 +27,19 @@ func GetClientsStatus(c *app.Context, req *pb.GetClientsStatusRequest) (*pb.GetC
 		resps     = map[string]*pb.ClientStatus{}
 	)
 
+	q := dao.NewQuery(c)
 	for _, clientID := range clientIDs {
+		if req.GetClientType() == pb.ClientType_CLIENT_TYPE_FRPS {
+			if _, err := q.GetServerByServerID(userInfo, clientID); err != nil {
+				continue
+			}
+		} else {
+			if _, err := q.GetClientByClientID(userInfo, clientID); err != nil {
+				if _, err2 := q.GetServerByServerID(userInfo, clientID); err2 != nil {
+					continue
+				}
+			}
+		}
 		mgr := c.GetApp().GetClientsManager()
 		conn := mgr.Get(clientID)
 		if conn == nil {

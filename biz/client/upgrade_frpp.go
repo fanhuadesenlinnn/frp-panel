@@ -15,6 +15,15 @@ import (
 //	真正的 stop/restart 将由 upgrader service/worker 执行（会导致连接短暂断开，属于预期）。
 func UpgradeFrpp(ctx *app.Context, req *pb.UpgradeFrppRequest) (*pb.UpgradeFrppResponse, error) {
 	log := logger.Logger(ctx)
+	if !ctx.GetApp().GetConfig().Client.Features.EnableUpgrade {
+		log.Warn("remote upgrade rejected because CLIENT_FEATURES_ENABLE_UPGRADE is disabled")
+		return &pb.UpgradeFrppResponse{
+			Status: &pb.Status{
+				Code:    pb.RespCode_RESP_CODE_INVALID,
+				Message: "remote upgrade is disabled on this client",
+			},
+		}, nil
+	}
 	log.Infof("upgrade frpp request received, clientIds=%v version=%s downloadUrl=%s", req.GetClientIds(), req.GetVersion(), req.GetDownloadUrl())
 
 	// 默认值处理（proto3 optional 未设置时 GetXXX 返回零值）

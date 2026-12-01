@@ -1,4 +1,3 @@
-import { Toaster } from "@/components/ui/sonner"
 import { AppSidebar } from "@/components/app-sidebar"
 import { Separator } from "@/components/ui/separator"
 import {
@@ -42,7 +41,6 @@ export function RootLayout({
             {children}
           </div>
         </div>
-        <Toaster />
       </SidebarInset>
     </>
   )

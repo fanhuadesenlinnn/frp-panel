@@ -35,8 +35,8 @@ jobs:
           pnpm build
       - name: Test recovery and configuration handling
         run: |
-          go test -race ./biz/master/auth ./biz/master/server ./services/dao ./services/rpc ./services/clientrpc ./services/client ./services/clientstatus ./biz/client ./biz/server ./services/master
-          go vet ./biz/master/auth ./biz/master/server ./services/dao ./services/rpc ./services/clientrpc ./services/client ./services/clientstatus ./biz/client ./biz/server ./services/master
+          go test -race ./middleware ./biz/master/auth ./biz/master/server ./services/dao ./services/rpc ./services/clientrpc ./services/client ./services/clientstatus ./biz/client ./biz/server ./services/master
+          go vet ./middleware ./biz/master/auth ./biz/master/server ./services/dao ./services/rpc ./services/clientrpc ./services/client ./services/clientstatus ./biz/client ./biz/server ./services/master
       - name: Compile Linux binaries
         run: |
           mkdir -p dist

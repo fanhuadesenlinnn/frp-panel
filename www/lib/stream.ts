@@ -1,5 +1,35 @@
 import { API_PATH } from './consts'
 
+function decodeLogLines(rawLines: string[]): string[] {
+  const result: string[] = []
+  for (const rawLine of rawLines) {
+    const trimmed = rawLine.trim()
+    if (!trimmed) continue
+    let parsed: string = trimmed
+    try {
+      const jsonVal = JSON.parse(trimmed)
+      if (typeof jsonVal === 'string') {
+        parsed = jsonVal
+      }
+    } catch {
+      parsed = trimmed
+    }
+    let decoded = parsed
+    try {
+      decoded = Buffer.from(parsed, 'base64').toString('utf-8')
+    } catch {
+      decoded = parsed
+    }
+    for (const sub of decoded.split('\n')) {
+      const clean = sub.trim().replaceAll('\r', '').replaceAll('\t', '')
+      if (clean) {
+        result.push(clean)
+      }
+    }
+  }
+  return result
+}
+
 export const parseStreaming = async (
   controller: AbortController,
   id: string,
@@ -9,9 +39,7 @@ export const parseStreaming = async (
   onDone?: () => void,
 ) => {
   const decoder = new TextDecoder()
-  let uint8Array = new Uint8Array()
-  let chunks = ''
-  let param: Record<string, string> = {
+  const param: Record<string, string> = {
     id: id,
   }
   if (pkgs.length > 0) {
@@ -22,7 +50,7 @@ export const parseStreaming = async (
     method: 'GET',
     headers: {
       'Content-Type': 'application/json',
-      Accept: '*./*',
+      Accept: '*/*',
     },
     signal: controller.signal,
   })
@@ -32,65 +60,41 @@ export const parseStreaming = async (
   } else {
     onError?.(200)
   }
-  function decodeLog(chunk: string): string {
-    const lines = chunk.split('\n')
-    const newLines = lines.map((line) => {
-      try {
-        return JSON.parse(line)
-      } catch (error) {
-        return line
-      }
-    })
-    const decodedLines = newLines.map((line) => {
-      return Buffer.from(line, 'base64').toString('utf-8')
-    })
-    const splittedLines = decodedLines
-      .map((line) => {
-        return line.split('\n')
-      })
-      .flat()
-    const trimmedLines = splittedLines.map((line) => {
-      return line.trim().replaceAll('\r', '').replaceAll('\n', '').replaceAll('\t', '')
-    })
-    return trimmedLines.join('\n')
-  }
-  fetchStream(
-    response,
-    (chunk) => {
-      //@ts-ignore
-      uint8Array = new Uint8Array([...uint8Array, ...chunk])
-      chunks = decoder.decode(uint8Array, { stream: true })
-      onLog(decodeLog(chunks))
-    },
-    () => {
-      onDone && onDone()
-    },
-  )
-}
 
-async function pump(
-  reader: ReadableStreamDefaultReader<Uint8Array>,
-  controller: ReadableStreamDefaultController,
-  onChunk?: (chunk: Uint8Array) => void,
-  onDone?: () => void,
-): Promise<ReadableStreamReadResult<Uint8Array> | undefined> {
-  const { done, value } = await reader.read()
-  if (done) {
-    onDone && onDone()
-    controller.close()
+  const reader = response.body?.getReader()
+  if (!reader) {
+    onDone?.()
     return
   }
-  onChunk && onChunk(value)
-  controller.enqueue(value)
-  return pump(reader, controller, onChunk, onDone)
-}
-export const fetchStream = (
-  response: Response,
-  onChunk?: (chunk: Uint8Array) => void,
-  onDone?: () => void,
-): ReadableStream<string> => {
-  const reader = response.body!.getReader()
-  return new ReadableStream({
-    start: (controller) => pump(reader, controller, onChunk, onDone),
-  })
+
+  let pending = ''
+  const accumulated: string[] = []
+  const MAX_LINES = 5000
+
+  try {
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) {
+        if (pending.trim()) {
+          accumulated.push(...decodeLogLines([pending]))
+          onLog(accumulated.join('\n'))
+        }
+        onDone?.()
+        break
+      }
+      pending += decoder.decode(value, { stream: true })
+      const lines = pending.split('\n')
+      pending = lines.pop() ?? ''
+      const decoded = decodeLogLines(lines)
+      if (decoded.length > 0) {
+        accumulated.push(...decoded)
+        if (accumulated.length > MAX_LINES) {
+          accumulated.splice(0, accumulated.length - MAX_LINES)
+        }
+        onLog(accumulated.join('\n'))
+      }
+    }
+  } finally {
+    reader.releaseLock()
+  }
 }

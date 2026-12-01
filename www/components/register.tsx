@@ -26,35 +26,40 @@ export function RegisterComponent() {
   const { t } = useTranslation();
   const form = useForm<z.infer<typeof RegisterSchema>>({
     resolver: zodResolver(RegisterSchema),
+    defaultValues: {
+      username: '',
+      email: '',
+      password: '',
+    },
   })
   const router = useRouter()
 
   const [registerAlert, setRegisterAlert] = useState(false)
-  const sleep = async (ms: number): Promise<void> => {
-    return new Promise((resolve) => setTimeout(resolve, ms))
-  }
+  const [submitting, setSubmitting] = useState(false)
 
   const onSubmit = async (values: z.infer<typeof RegisterSchema>) => {
-    toast(t('auth.registering'))
+    if (submitting) return
+    setSubmitting(true)
     try {
       const res = await register({ ...values })
       if (res.status?.code === RespCode.SUCCESS) {
-        toast(t('auth.registerSuccess'))
+        toast.success(t('auth.registerSuccess'))
         setRegisterAlert(false)
-        await sleep(3000)
         router.push('/login')
       } else {
-        toast(t('auth.registerFailed'), {
+        toast.error(t('auth.registerFailed'), {
           description: res.status?.message
         })
         setRegisterAlert(true)
       }
     } catch (e) {
-      toast(t('auth.registerFailed'), {
-        description: (e as Error).message
+      const msg = e instanceof Error ? e.message : String(e || '')
+      toast.error(t('auth.registerFailed'), {
+        description: msg
       })
-      console.log('register error', e)
       setRegisterAlert(true)
+    } finally {
+      setSubmitting(false)
     }
   }
 
@@ -67,6 +72,7 @@ export function RegisterComponent() {
             name="username"
             render={({ field }) => (
               <FormItem>
+                <FormLabel>{t('auth.usernamePlaceholder')}</FormLabel>
                 <FormControl>
                   <Input type="text" placeholder={t('auth.usernamePlaceholder')} {...field} />
                 </FormControl>
@@ -79,6 +85,7 @@ export function RegisterComponent() {
             name="email"
             render={({ field }) => (
               <FormItem>
+                <FormLabel>{t('auth.emailPlaceholder')}</FormLabel>
                 <FormControl>
                   <Input type="email" placeholder={t('auth.emailPlaceholder')} {...field} />
                 </FormControl>
@@ -91,6 +98,7 @@ export function RegisterComponent() {
             name="password"
             render={({ field }) => (
               <FormItem>
+                <FormLabel>{t('auth.password')}</FormLabel>
                 <FormControl>
                   <Input type="password" placeholder={t('auth.passwordPlaceholder')} {...field} />
                 </FormControl>
@@ -105,8 +113,8 @@ export function RegisterComponent() {
               <AlertDescription>{t('auth.registerFailed')}</AlertDescription>
             </Alert>
           )}
-          <Button type="submit">
-            {t('common.register')}
+          <Button type="submit" disabled={submitting}>
+            {submitting ? t('auth.registering') : t('common.register')}
           </Button>
         </form>
       </Form>
