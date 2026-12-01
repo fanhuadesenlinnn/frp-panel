@@ -47,6 +47,9 @@ jobs:
               CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -mod=readonly -trimpath -ldflags "-s -w -X github.com/VaalaCat/frp-panel/conf.gitCommit=$GITHUB_SHA -X github.com/VaalaCat/frp-panel/conf.gitVersion=linkzen-${GITHUB_SHA:0:12}" -o "dist/$name-linux-$arch" "./cmd/$target"
             done
           done
+      - uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm64
       - uses: docker/setup-buildx-action@v3
       - uses: docker/login-action@v3
         with:
